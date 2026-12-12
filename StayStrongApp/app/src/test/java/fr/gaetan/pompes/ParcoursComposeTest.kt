@@ -28,6 +28,9 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 @RunWith(AndroidJUnit4::class)
 @Config(sdk = [28], qualifiers = "w400dp-h900dp")
@@ -156,6 +159,10 @@ class ParcoursComposeTest {
         compose.onNodeWithText("Niveau 2  ·  verrouillé").assertExists()
         touche("Test pour débloquer le niveau 2", exact = true)
         compose.onNodeWithText("Niveau 1 → Niveau 2").assertIsDisplayed()
+        touche("Pas encore, revenir", exact = true)
+        compose.onNodeWithText("Niveau 2  ·  verrouillé").assertExists()
+        assertEquals(1, store().getNiveauDebloque("pompes"))
+        touche("Test pour débloquer le niveau 2", exact = true)
         touche("J'ai réussi le test", exact = true)
         compose.onNodeWithText("Niveaux débloqués jusqu'au 2").assertIsDisplayed()
         assertEquals(2, store().getNiveauDebloque("pompes"))
@@ -170,6 +177,74 @@ class ParcoursComposeTest {
         mode.performClick()
         mode.assertIsOff()
         assertFalse(store().getModeSombre())
+    }
+
+    @Test
+    fun circuitPersonnaliseArreteNeMarqueAucunExerciceMaisConserveLaReprise() {
+        accueil()
+        touche("Faire la séance complète")
+        touche("N2", exact = true)
+        touche("J2", exact = true)
+        touche("Démarrer la séance", exact = true)
+        compose.onNodeWithText("Tractions · Niv. 2 · J2").assertIsDisplayed()
+        touche("Série terminée")
+        touche("Arrêter", exact = true)
+
+        assertTrue(store().getSessions().isEmpty())
+        assertTrue(store().getJoursFaits("tractions", 2).isEmpty())
+        assertEquals(PositionExo("tractions", 2, 2), store().getDernierePositionExo())
+        assertEquals(PositionSeanceComplete(2, 2), store().getDerniereSeanceComplete())
+        touche("Séance complète · N2 J2")
+        compose.onNodeWithText("N2").assertIsSelected()
+        compose.onNodeWithText("J2").assertIsSelected()
+    }
+
+    @Test
+    fun agendaAfficheLesSeriesMaxEtLesTotauxDuMoisChoisi() {
+        accueil()
+        store().marquerJourFait("pompes", 1, 1, "S5: 14")
+        compose.activityRule.scenario.recreate()
+        compose.onNodeWithText("Commencer").performClick()
+        touche("Agenda & historique")
+        compose.onNodeWithText("1 entraînement(s) ce mois").assertExists()
+        val detail = compose.onNodeWithText("Max : S5: 14")
+        if (!detail.isDisplayed()) detail.performScrollTo()
+        detail.assertIsDisplayed()
+
+        val moisPrecedent = LocalDate.now().minusMonths(1)
+            .format(DateTimeFormatter.ofPattern("MMMM yyyy", Locale.FRENCH))
+            .replaceFirstChar { it.uppercase() }
+        val precedent = compose.onNode(hasClickAction() and hasText("‹") and !hasText("Agenda"))
+        if (!precedent.isDisplayed()) precedent.performScrollTo()
+        precedent.performClick()
+        compose.onNodeWithText(moisPrecedent).assertIsDisplayed()
+        compose.onNodeWithText("0 entraînement(s) ce mois").assertExists()
+        touche("›", exact = true)
+        compose.onNodeWithText("1 entraînement(s) ce mois").assertExists()
+    }
+
+    @Test
+    fun detailMaintienMontreLeTempsMaxEtLaPauseSansValiderLaSeance() {
+        accueil()
+        touche("Killy", exact = true)
+        touche("Niveau 1", exact = true)
+        touche("Jour 3", exact = true)
+        compose.onNodeWithText("Pause minimum avant le jour suivant : 2 jours").assertIsDisplayed()
+        val maximum = compose.onNodeWithText("max (min. 25 s)")
+        if (!maximum.isDisplayed()) maximum.performScrollTo()
+        maximum.assertIsDisplayed()
+        touche("Jour 3", exact = true)
+        compose.onNodeWithText("Tous les jours").assertIsDisplayed()
+        touche("Jour 3", exact = true)
+        touche("Start", exact = true)
+        compose.onNodeWithText("Killy · Niv. 1 · J3").assertIsDisplayed()
+        compose.onNodeWithText("MAINTIEN").assertIsDisplayed()
+        touche("Pause", exact = true)
+        compose.onNodeWithText("EN PAUSE").assertIsDisplayed()
+        touche("Passer le chrono", exact = true)
+        compose.onNodeWithText("MAINTIEN TERMINÉ").assertIsDisplayed()
+        touche("Arrêter", exact = true)
+        assertTrue(store().getJoursFaits("killy", 1).isEmpty())
     }
 
     private fun saisirRepetitions(texte: String) {

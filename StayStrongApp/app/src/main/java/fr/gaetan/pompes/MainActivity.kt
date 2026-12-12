@@ -311,6 +311,7 @@ class MainActivity : ComponentActivity() {
                                                     niveauCourant = params.first
                                                     jourDetail = params.second
                                                     modeComplet = true
+                                                    tickProgression = tickProgression + 1
                                                     ecran = Ecran.SEANCE
                                                 }
                                             )
@@ -441,6 +442,7 @@ class MainActivity : ComponentActivity() {
                                                     niveauCourant = niveau
                                                     jourDetail = jour
                                                     modeComplet = true
+                                                    tickProgression = tickProgression + 1
                                                     ecran = Ecran.SEANCE
                                                 }
                                             )
