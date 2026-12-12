@@ -1,6 +1,9 @@
 package fr.gaetan.pompes
 
+import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
+import android.os.Looper
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -26,8 +29,10 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import java.time.Duration
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -245,6 +250,63 @@ class ParcoursComposeTest {
         compose.onNodeWithText("MAINTIEN TERMINÉ").assertIsDisplayed()
         touche("Arrêter", exact = true)
         assertTrue(store().getJoursFaits("killy", 1).isEmpty())
+    }
+
+    @Test
+    fun exporterDepuisLeRappelCopieEtPrepareLaMemeSauvegardeJson() {
+        accueil()
+        store().marquerJourFait("pompes", 1, 1, "S5: 14")
+        store().sauverPositionExo("tractions", 1, 3)
+        compose.activityRule.scenario.recreate()
+        compose.onNodeWithText("Commencer").performClick()
+        assertTrue(store().fautRappelerExport())
+        touche("Exporter maintenant", exact = true)
+
+        val activity = compose.activity
+        val shareChooser = checkNotNull(shadowOf(activity).nextStartedActivity)
+        assertEquals(Intent.ACTION_CHOOSER, shareChooser.action)
+        @Suppress("DEPRECATION")
+        val partage = checkNotNull(shareChooser.getParcelableExtra<Intent>(Intent.EXTRA_INTENT))
+        assertEquals(Intent.ACTION_SEND, partage.action)
+        assertEquals("application/json", partage.type)
+        val export = checkNotNull(partage.getStringExtra(Intent.EXTRA_TEXT))
+        val clipboard = checkNotNull(activity.getSystemService(ClipboardManager::class.java))
+        val pressePapiers = clipboard.primaryClip?.getItemAt(0)?.coerceToText(activity)?.toString()
+        assertEquals(export, pressePapiers)
+
+        val snapshot = parserExportJson(export)
+        assertEquals("S5: 14", snapshot.sessions.single().detailReps)
+        assertEquals(setOf(1), snapshot.joursFaits["pompes_n1"])
+        assertEquals(PositionExo("tractions", 1, 3), snapshot.positionsExo["tractions"])
+        assertEquals("tractions", snapshot.dernierExoId)
+        assertFalse(store().fautRappelerExport())
+    }
+
+    @Test
+    fun seanceDeGainageAttendUnVraiChronoEtEnregistreLeJourTermine() {
+        accueil()
+        touche("Gainage", exact = true)
+        touche("Niveau 1", exact = true)
+        touche("Jour 1", exact = true)
+        val premierMaintien = compose.onAllNodes(hasText("Gainage facial · 15 s"))[0]
+        if (!premierMaintien.isDisplayed()) premierMaintien.performScrollTo()
+        premierMaintien.assertIsDisplayed()
+        touche("Start", exact = true)
+        compose.onNodeWithText("Gainage facial\n15 s").assertIsDisplayed()
+
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(15))
+        compose.onNodeWithText("MAINTIEN TERMINÉ").assertIsDisplayed()
+        touche("Série terminée")
+        repeat(8) {
+            touche("Passer le repos")
+            touche("Série suivante")
+            touche("Passer le chrono", exact = true)
+            touche("Série terminée")
+        }
+        compose.onNodeWithText("Jour 1 terminé !").assertIsDisplayed()
+        assertEquals(setOf(1), store().getJoursFaits("gainage", 1))
+        assertEquals("gainage", store().getSessions().single().exerciceId)
+        assertEquals("", store().getSessions().single().detailReps)
     }
 
     private fun saisirRepetitions(texte: String) {
