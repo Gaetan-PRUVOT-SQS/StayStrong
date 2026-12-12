@@ -1,6 +1,7 @@
 package fr.gaetan.pompes
 
 import android.content.Context
+import android.content.SharedPreferences
 import org.json.JSONArray
 import org.json.JSONObject
 import java.time.LocalDate
@@ -152,7 +153,8 @@ class ProgressionMemoire : ProgressionRepository {
             niveauxDebloques.toMap(),
             faitsExport(),
             positions.toMap(),
-            derniereSeance
+            derniereSeance,
+            dernierExoId
         )
     }
 
@@ -173,10 +175,7 @@ class ProgressionMemoire : ProgressionRepository {
             }
             positions.clear()
             positions.putAll(data.positionsExo)
-            if (data.positionsExo.isNotEmpty()) {
-                // dernier exo = le plus récent dans la map (ordre d'import)
-                dernierExoId = data.positionsExo.keys.last()
-            }
+            dernierExoId = data.dernierExoId
             derniereSeance = data.derniereSeanceComplete
             true
         } catch (e: Exception) {
@@ -234,9 +233,12 @@ class ProgressionMemoire : ProgressionRepository {
     }
 }
 
-class ProgressionStore(context: Context) : ProgressionRepository {
-
-    private val prefs = context.getSharedPreferences("progression", Context.MODE_PRIVATE)
+class ProgressionStore internal constructor(
+    private val prefs: SharedPreferences
+) : ProgressionRepository {
+    constructor(context: Context) : this(
+        context.getSharedPreferences("progression", Context.MODE_PRIVATE)
+    )
 
     private fun cle(exerciceId: String, niveau: Int): String {
         return "jours_faits_${exerciceId}_n$niveau"
@@ -350,7 +352,8 @@ class ProgressionStore(context: Context) : ProgressionRepository {
             niveaux,
             joursFaits,
             positions,
-            getDerniereSeanceComplete()
+            getDerniereSeanceComplete(),
+            prefs.getString("dernier_exo_id", null)
         )
     }
 
@@ -365,6 +368,13 @@ class ProgressionStore(context: Context) : ProgressionRepository {
                 }
             }
             val editor = prefs.edit()
+            ProgrammeData.exercices.forEach { exo ->
+                editor.remove("niveau_max_${exo.id}")
+                editor.remove("pos_${exo.id}")
+                exo.niveaux.forEach { niveau -> editor.remove(cle(exo.id, niveau.numero)) }
+            }
+            editor.remove("pos_seance_complete")
+            editor.remove("dernier_exo_id")
             editor.putString("agenda_sessions", lignes)
             data.niveauxDebloques.forEach { (id, niv) ->
                 editor.putInt("niveau_max_$id", niv)
@@ -380,10 +390,7 @@ class ProgressionStore(context: Context) : ProgressionRepository {
             if (sc != null) {
                 editor.putString("pos_seance_complete", "${sc.niveau}|${sc.jour}")
             }
-            // dernier exo pour Reprendre global
-            if (data.positionsExo.isNotEmpty()) {
-                editor.putString("dernier_exo_id", data.positionsExo.keys.last())
-            }
+            data.dernierExoId?.let { editor.putString("dernier_exo_id", it) }
             editor.apply()
             true
         } catch (e: Exception) {
@@ -468,7 +475,8 @@ data class ExportData(
     val niveauxDebloques: Map<String, Int>,
     val joursFaits: Map<String, Set<Int>>,
     val positionsExo: Map<String, PositionExo> = emptyMap(),
-    val derniereSeanceComplete: PositionSeanceComplete? = null
+    val derniereSeanceComplete: PositionSeanceComplete? = null,
+    val dernierExoId: String? = null
 )
 
 fun construireExportJson(
@@ -476,11 +484,12 @@ fun construireExportJson(
     niveauxDebloques: Map<String, Int>,
     joursFaits: Map<String, Set<Int>>,
     positionsExo: Map<String, PositionExo> = emptyMap(),
-    derniereSeanceComplete: PositionSeanceComplete? = null
+    derniereSeanceComplete: PositionSeanceComplete? = null,
+    dernierExoId: String? = null
 ): String {
     val root = JSONObject()
     root.put("app", "Stay Strong")
-    root.put("version", 2)
+    root.put("version", 3)
     root.put("exporteLe", LocalDate.now().toString())
 
     val arr = JSONArray()
@@ -519,6 +528,7 @@ fun construireExportJson(
         pos.put(id, o)
     }
     root.put("positionsExo", pos)
+    dernierExoId?.let { root.put("dernierExoId", it) }
 
     if (derniereSeanceComplete != null) {
         val sc = JSONObject()
@@ -586,7 +596,12 @@ fun parserExportJson(json: String): ExportData {
             jour = scObj.getInt("jour")
         )
     }
-    return ExportData(sessions, niveaux, jours, positions, seanceComplete)
+    val dernierExoId = if (root.optInt("version", 1) >= 3) {
+        root.optString("dernierExoId").takeIf { it in positions }
+    } else {
+        sessions.lastOrNull { it.exerciceId in positions }?.exerciceId
+    }
+    return ExportData(sessions, niveaux, jours, positions, seanceComplete, dernierExoId)
 }
 
 fun calculerAlertePause(

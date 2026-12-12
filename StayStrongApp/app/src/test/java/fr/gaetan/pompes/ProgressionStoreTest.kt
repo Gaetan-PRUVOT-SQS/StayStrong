@@ -135,4 +135,15 @@ class ProgressionStoreTest {
         assertTrue(store2.importerJson(json))
         assertEquals("S5: 14", store2.getSessions()[0].detailReps)
     }
+    @Test
+    fun exportImportConserveLeDernierExerciceRevisite() {
+        val source = ProgressionMemoire()
+        source.sauverPositionExo("tractions", 1, 1)
+        source.sauverPositionExo("pompes", 1, 1)
+        source.sauverPositionExo("tractions", 1, 2)
+        val destination = ProgressionMemoire()
+        assertTrue(destination.importerJson(source.exporterJson()))
+        assertEquals("tractions", destination.getDernierePositionExo()?.exerciceId)
+        assertEquals(2, destination.getDernierePositionExo()?.jour)
+    }
 }
