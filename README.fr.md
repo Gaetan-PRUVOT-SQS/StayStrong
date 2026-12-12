@@ -50,6 +50,8 @@ cd StayStrongApp
 ./gradlew :app:assembleDebug :app:testDebugUnitTest
 ```
 
+Les tests JVM de l’application incluent des parcours Compose et des validations du stockage Android via Robolectric. Ils ne remplacent pas les tests instrumentés sur Android : avec un appareil ou un émulateur connecté, lance `./gradlew :app:connectedDebugAndroidTest`.
+
 ## Licence
 
 [Apache License 2.0](LICENSE)
