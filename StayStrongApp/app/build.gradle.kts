@@ -1,6 +1,11 @@
+import org.gradle.testing.jacoco.plugins.JacocoTaskExtension
+import org.gradle.testing.jacoco.tasks.JacocoCoverageVerification
+import org.gradle.testing.jacoco.tasks.JacocoReport
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
+    jacoco
 }
 
 android {
@@ -64,4 +69,74 @@ dependencies {
     androidTestImplementation("androidx.test:runner:1.6.2")
     androidTestImplementation("androidx.test:rules:1.6.1")
     androidTestImplementation("androidx.test.uiautomator:uiautomator:2.3.0")
+}
+
+
+jacoco {
+    toolVersion = "0.8.12"
+}
+
+val debugCoverageExecution = layout.buildDirectory.file("jacoco/testDebugUnitTest.exec")
+val debugCoverageClasses = files(
+    layout.buildDirectory.dir("tmp/kotlin-classes/debug"),
+    layout.buildDirectory.dir("intermediates/javac/debug/compileDebugJavaWithJavac/classes"),
+)
+val debugCoverageSources = files("src/main/java", "src/main/kotlin")
+
+tasks.withType<Test>().configureEach {
+    extensions.configure<JacocoTaskExtension> {
+        isEnabled = name == "testDebugUnitTest"
+        if (isEnabled) {
+            destinationFile = debugCoverageExecution.get().asFile
+            isIncludeNoLocationClasses = true
+            includes = listOf("fr.gaetan.pompes.*")
+        }
+    }
+}
+
+val verifyDebugCoverageInputs by tasks.registering {
+    dependsOn("testDebugUnitTest")
+    doLast {
+        val execution = debugCoverageExecution.get().asFile
+        check(execution.isFile && execution.length() > 0) {
+            "Les tests Android debug n’ont fourni aucune donnée de couverture."
+        }
+        check(debugCoverageClasses.asFileTree.matching { include("**/*.class") }.files.isNotEmpty()) {
+            "Aucune classe applicative debug à inclure dans le contrôle de couverture."
+        }
+    }
+}
+
+val debugCoverageReport by tasks.registering(JacocoReport::class) {
+    group = "verification"
+    description = "Produit les rapports JaCoCo des classes applicatives Android debug."
+    dependsOn(verifyDebugCoverageInputs)
+    executionData.from(debugCoverageExecution)
+    classDirectories.from(debugCoverageClasses)
+    sourceDirectories.from(debugCoverageSources)
+    reports {
+        xml.required.set(true)
+        html.required.set(true)
+    }
+}
+
+tasks.register<JacocoCoverageVerification>("checkDebugCoverage") {
+    group = "verification"
+    description = "Exige au moins 90 % sur chaque métrique JaCoCo de l’application."
+    dependsOn(debugCoverageReport)
+    executionData.from(debugCoverageExecution)
+    classDirectories.from(debugCoverageClasses)
+    sourceDirectories.from(debugCoverageSources)
+    violationRules {
+        rule {
+            element = "BUNDLE"
+            for (metric in listOf("LINE", "BRANCH", "METHOD", "INSTRUCTION")) {
+                limit {
+                    counter = metric
+                    value = "COVEREDRATIO"
+                    minimum = "0.90".toBigDecimal()
+                }
+            }
+        }
+    }
 }

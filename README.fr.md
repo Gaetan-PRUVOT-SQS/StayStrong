@@ -52,6 +52,12 @@ cd StayStrongApp
 
 Les tests JVM de l’application incluent des parcours Compose et des validations du stockage Android via Robolectric. Ils ne remplacent pas les tests instrumentés sur Android : avec un appareil ou un émulateur connecté, lance `./gradlew :app:connectedDebugAndroidTest`.
 
+## Couverture
+
+Depuis `StayStrongApp`, lance `./gradlew :app:checkDebugCoverage`. Ce contrôle exécute la suite JVM debug, génère les rapports HTML et XML dans `app/build/reports/jacoco/debugCoverageReport/` et exige **90 % sur chacune** des quatre mesures : lignes, branches, méthodes et instructions. Le rapport porte sur les classes compilées de l’application, y compris les écrans Compose ; il ne compte pas les classes de test.
+
+Pour mesurer sans contrôler le seuil, lance `./gradlew :app:debugCoverageReport`. JaCoCo ne mesure pas les conditions indépendantes (MC/DC). Ce rapport n’inclut pas les tests instrumentés sur appareil.
+
 ## Licence
 
 [Apache License 2.0](LICENSE)
