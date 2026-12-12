@@ -91,7 +91,6 @@ class MainActivity : ComponentActivity() {
                     var niveauCourant by remember { mutableStateOf(1) }
                     var jourDetail by remember { mutableStateOf(1) }
                     var tickProgression by remember { mutableStateOf(0) }
-                    var jourFinMarque by remember { mutableStateOf(false) }
                     var articleId by remember { mutableStateOf("exercices") }
 
                     // footer visible sur les onglets principaux (+ détail article)
@@ -170,17 +169,8 @@ class MainActivity : ComponentActivity() {
                         }
 
                         LaunchedEffect(seanceState?.etat) {
-                            val etatCourant = seanceState
-                            if (etatCourant != null && etatCourant.etat == EtatSeance.FIN && !jourFinMarque) {
-                                val detail = seanceViewModel.getDetailReps()
-                                progression.marquerJourFait(
-                                    etatCourant.exerciceId,
-                                    etatCourant.niveauNumero,
-                                    etatCourant.jourNumero,
-                                    detail
-                                )
+                            if (seanceViewModel.sauvegarderFin(progression)) {
                                 tickProgression = tickProgression + 1
-                                jourFinMarque = true
                                 Toast.makeText(
                                     this@MainActivity,
                                     "Progression sauvegardée",
@@ -194,7 +184,6 @@ class MainActivity : ComponentActivity() {
                                         indexExoComplet = indexExoComplet + 1
                                         val suivant = ProgrammeData.exercices[indexExoComplet]
                                         exerciceId = suivant.id
-                                        jourFinMarque = false
                                         seanceViewModel.demarrer(
                                             suivant.id,
                                             niveauCourant,
@@ -221,7 +210,7 @@ class MainActivity : ComponentActivity() {
                                 text = {
                                     Column {
                                         Text(
-                                            text = "Colle le JSON exporté (ou utilise Coller le presse-papiers)."
+                                            text = "Colle le JSON exporté. Un import valide remplace ta progression et ton historique actuels."
                                         )
                                         OutlinedTextField(
                                             value = texteImport,
@@ -239,7 +228,7 @@ class MainActivity : ComponentActivity() {
                                 confirmButton = {
                                     TextButton(
                                         onClick = {
-                                            val ok = progression.importerJson(texteImport.trim())
+                                            val ok = progression.importerJson(texteImport)
                                             if (ok) {
                                                 tickProgression = tickProgression + 1
                                                 Toast.makeText(
@@ -322,7 +311,6 @@ class MainActivity : ComponentActivity() {
                                                     niveauCourant = params.first
                                                     jourDetail = params.second
                                                     modeComplet = true
-                                                    jourFinMarque = false
                                                     ecran = Ecran.SEANCE
                                                 }
                                             )
@@ -453,7 +441,6 @@ class MainActivity : ComponentActivity() {
                                                     niveauCourant = niveau
                                                     jourDetail = jour
                                                     modeComplet = true
-                                                    jourFinMarque = false
                                                     ecran = Ecran.SEANCE
                                                 }
                                             )
@@ -523,7 +510,6 @@ class MainActivity : ComponentActivity() {
                                     onRetour = { ecran = Ecran.JOURS },
                                     onStart = {
                                         modeComplet = false
-                                        jourFinMarque = false
                                         // mémorise pour Reprendre
                                         progression.sauverPositionExo(
                                             exerciceId,

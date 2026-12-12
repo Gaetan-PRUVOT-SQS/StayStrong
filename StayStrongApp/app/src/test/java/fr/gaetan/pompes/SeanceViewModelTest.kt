@@ -1,5 +1,11 @@
 package fr.gaetan.pompes
 
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -143,5 +149,32 @@ class SeanceViewModelTest {
         c.serieTerminee(12)
         assertEquals(EtatSeance.FIN, c.state!!.etat)
         assertEquals("S5: 12", c.getDetailReps())
+    }
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun sauvegardeUneFoisParSeanceMemeSiLaFinEstObserveeDeuxFois() = runTest {
+        Dispatchers.setMain(StandardTestDispatcher(testScheduler))
+        val viewModel = SeanceViewModel()
+        val store = ProgressionMemoire()
+        try {
+            assertFalse(viewModel.sauvegarderFin(store))
+            repeat(2) {
+                viewModel.demarrer("pompes", 1, 1)
+                assertFalse(viewModel.sauvegarderFin(store))
+                repeat(4) {
+                    viewModel.serieTerminee()
+                    viewModel.passerChrono()
+                    viewModel.serieSuivante()
+                }
+                viewModel.serieTerminee(12)
+                assertTrue(viewModel.sauvegarderFin(store))
+                assertFalse(viewModel.sauvegarderFin(store))
+            }
+            assertEquals(listOf("S5: 12", "S5: 12"), store.getSessions().map { it.detailReps })
+            assertEquals(setOf(1), store.getJoursFaits("pompes", 1))
+        } finally {
+            viewModel.arreter()
+            Dispatchers.resetMain()
+        }
     }
 }

@@ -39,11 +39,15 @@ Level-based programs, rest timer, max sets logging, full session flow, agenda wi
 - Jetpack Compose
 - Android (offline first)
 
+## Restore a backup
+
+Stay Strong v2 and v3 exports can be imported. A valid export replaces progress and session history, leaving preferences such as dark mode unchanged. Export your current progress before replacing it.
+
 ## Build
 
 ```bash
-# Android Studio, or
-./gradlew assembleDebug
+cd StayStrongApp
+./gradlew :app:assembleDebug :app:testDebugUnitTest
 ```
 
 ## License

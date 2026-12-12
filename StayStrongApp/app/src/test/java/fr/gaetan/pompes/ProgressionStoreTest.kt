@@ -1,6 +1,8 @@
 package fr.gaetan.pompes
 
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -145,5 +147,62 @@ class ProgressionStoreTest {
         assertTrue(destination.importerJson(source.exporterJson()))
         assertEquals("tractions", destination.getDernierePositionExo()?.exerciceId)
         assertEquals(2, destination.getDernierePositionExo()?.jour)
+    }
+    @Test
+    fun accepteLesExportsVersion2EtRetrouveLeDernierExerciceTermine() {
+        val source = ProgressionMemoire()
+        source.marquerJourFait("tractions", 1, 2)
+        source.marquerJourFait("pompes", 1, 1)
+        val export = JSONObject(source.exporterJson()).put("version", 2)
+        export.remove("dernierExoId")
+        val restore = ProgressionMemoire()
+        assertTrue(restore.importerJson(export.toString()))
+        assertEquals(PositionExo("pompes", 1, 1), restore.getDernierePositionExo())
+        assertEquals(source.getSessions(), restore.getSessions())
+    }
+
+    @Test
+    fun retrouveUnePositionVersion2MemeSansSeanceTerminee() {
+        val source = ProgressionMemoire()
+        source.sauverPositionExo("pompes", 1, 2)
+        val export = JSONObject(source.exporterJson()).put("version", 2)
+        export.remove("dernierExoId")
+        val restore = ProgressionMemoire()
+        assertTrue(restore.importerJson(export.toString()))
+        assertTrue(restore.getSessions().isEmpty())
+        assertEquals(PositionExo("pompes", 1, 2), restore.getDernierePositionExo())
+    }
+
+    @Test
+    fun refuseUneSeanceOuUnePositionInvalideAvantDeRemplacer() {
+        val store = ProgressionMemoire()
+        store.marquerJourFait("tractions", 1, 2)
+        val export = store.exporterJson()
+        val dateImpossible = JSONObject(export)
+        dateImpossible.getJSONArray("sessions").getJSONObject(0).put("date", "2026-02-30")
+        val jourInconnu = JSONObject(export)
+        jourInconnu.getJSONObject("positionsExo").getJSONObject("tractions").put("jour", 99)
+        val niveauInconnu = JSONObject(export)
+        niveauInconnu.getJSONObject("niveauxDebloques").put("tractions", 99)
+        val exerciceInconnu = JSONObject(export)
+        exerciceInconnu.getJSONObject("positionsExo").put("autre", JSONObject().put("niveau", 1).put("jour", 1))
+        listOf(dateImpossible, jourInconnu, niveauInconnu, exerciceInconnu).forEach {
+            assertFalse(store.importerJson(it.toString()))
+            assertEquals(PositionExo("tractions", 1, 2), store.getDernierePositionExo())
+            assertEquals(setOf(2), store.getJoursFaits("tractions", 1))
+            assertEquals(1, store.getSessions().size)
+        }
+    }
+    @Test
+    fun refuseToutContenuApresLeSnapshotSaufEspacesJson() {
+        val store = ProgressionMemoire()
+        store.marquerJourFait("tractions", 1, 2)
+        val export = store.exporterJson()
+        val destination = ProgressionMemoire()
+        assertTrue(destination.importerJson("$export \t\r\n"))
+        assertFalse(destination.importerJson("$export {}"))
+        assertFalse(destination.importerJson("$export texte"))
+        assertFalse(destination.importerJson("$export\u0000"))
+        assertEquals(store.getSessions(), destination.getSessions())
     }
 }

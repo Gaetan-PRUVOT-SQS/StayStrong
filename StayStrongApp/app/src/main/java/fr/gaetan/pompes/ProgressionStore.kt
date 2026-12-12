@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import org.json.JSONArray
 import org.json.JSONObject
+import org.json.JSONTokener
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 
@@ -68,171 +69,6 @@ interface ProgressionRepository {
     fun fautRappelerExport(): Boolean
 }
 
-class ProgressionMemoire : ProgressionRepository {
-    private val faits = mutableMapOf<String, MutableSet<Int>>()
-    private val sessions = mutableListOf<SessionAgenda>()
-    private val niveauxDebloques = mutableMapOf<String, Int>()
-    private val positions = mutableMapOf<String, PositionExo>()
-    private var derniereSeance: PositionSeanceComplete? = null
-    private var dernierExoId: String? = null
-    private var modeSombre = false
-    private var dateDernierExport: String? = null
-    var dateTest: String = LocalDate.now().toString()
-
-    private fun cle(exerciceId: String, niveau: Int): String {
-        return "${exerciceId}_n$niveau"
-    }
-
-    override fun getJoursFaits(exerciceId: String, niveau: Int): Set<Int> {
-        return faits[cle(exerciceId, niveau)]?.toSet() ?: emptySet()
-    }
-
-    override fun marquerJourFait(
-        exerciceId: String,
-        niveau: Int,
-        numeroJour: Int,
-        detailReps: String
-    ) {
-        val set = faits.getOrPut(cle(exerciceId, niveau)) { mutableSetOf() }
-        set.add(numeroJour)
-        val nom = ProgrammeData.getExercice(exerciceId).nom
-        sessions.add(
-            SessionAgenda(
-                date = dateTest,
-                exerciceId = exerciceId,
-                exerciceNom = nom,
-                niveau = niveau,
-                jourProgramme = numeroJour,
-                detailReps = detailReps
-            )
-        )
-        // mémorise aussi la position
-        sauverPositionExo(exerciceId, niveau, numeroJour)
-    }
-
-    override fun getJourSuggere(exerciceId: String, niveau: Int): Int {
-        val maxJours = ProgrammeData.nombreJours(exerciceId, niveau)
-        val faitsNiveau = getJoursFaits(exerciceId, niveau)
-        if (faitsNiveau.isEmpty()) {
-            return 1
-        }
-        val max = faitsNiveau.maxOrNull() ?: 0
-        if (max >= maxJours) {
-            return maxJours
-        }
-        return max + 1
-    }
-
-    override fun getSessions(): List<SessionAgenda> = sessions.toList()
-
-    override fun getDatesEntrainement(): Set<String> = sessions.map { it.date }.toSet()
-
-    override fun verifierPause(exerciceId: String, niveau: Int): AlertePause? {
-        return calculerAlertePause(getSessions(), exerciceId, niveau, LocalDate.parse(dateTest))
-    }
-
-    override fun getNiveauDebloque(exerciceId: String): Int {
-        return niveauxDebloques[exerciceId] ?: 1
-    }
-
-    override fun validerTestPassage(exerciceId: String, depuisNiveau: Int): Boolean {
-        val test = TestsPassage.getTest(exerciceId, depuisNiveau) ?: return false
-        val actuel = getNiveauDebloque(exerciceId)
-        if (depuisNiveau > actuel) {
-            return false
-        }
-        if (test.versNiveau > actuel) {
-            niveauxDebloques[exerciceId] = test.versNiveau
-        }
-        return true
-    }
-
-    override fun exporterJson(): String {
-        return construireExportJson(
-            getSessions(),
-            niveauxDebloques.toMap(),
-            faitsExport(),
-            positions.toMap(),
-            derniereSeance,
-            dernierExoId
-        )
-    }
-
-    private fun faitsExport(): Map<String, Set<Int>> {
-        return faits.mapValues { it.value.toSet() }
-    }
-
-    override fun importerJson(json: String): Boolean {
-        return try {
-            val data = parserExportJson(json)
-            sessions.clear()
-            sessions.addAll(data.sessions)
-            niveauxDebloques.clear()
-            niveauxDebloques.putAll(data.niveauxDebloques)
-            faits.clear()
-            data.joursFaits.forEach { (k, v) ->
-                faits[k] = v.toMutableSet()
-            }
-            positions.clear()
-            positions.putAll(data.positionsExo)
-            dernierExoId = data.dernierExoId
-            derniereSeance = data.derniereSeanceComplete
-            true
-        } catch (e: Exception) {
-            false
-        }
-    }
-
-    override fun sauverPositionExo(exerciceId: String, niveau: Int, jour: Int) {
-        positions[exerciceId] = PositionExo(exerciceId, niveau, jour)
-        dernierExoId = exerciceId
-    }
-
-    override fun getPositionExo(exerciceId: String): PositionExo? {
-        return positions[exerciceId]
-    }
-
-    override fun getDernierePositionExo(): PositionExo? {
-        val id = dernierExoId ?: return null
-        return positions[id]
-    }
-
-    override fun sauverDerniereSeanceComplete(niveau: Int, jour: Int) {
-        derniereSeance = PositionSeanceComplete(niveau, jour)
-    }
-
-    override fun getDerniereSeanceComplete(): PositionSeanceComplete? {
-        return derniereSeance
-    }
-
-    override fun getModeSombre(): Boolean = modeSombre
-
-    override fun setModeSombre(actif: Boolean) {
-        modeSombre = actif
-    }
-
-    override fun noterExportFait() {
-        dateDernierExport = dateTest
-    }
-
-    override fun fautRappelerExport(): Boolean {
-        if (sessions.isEmpty()) {
-            return false
-        }
-        val dernier = dateDernierExport
-        if (dernier == null || dernier.isEmpty()) {
-            return true
-        }
-        return try {
-            val d = LocalDate.parse(dernier)
-            val auj = LocalDate.parse(dateTest)
-            ChronoUnit.DAYS.between(d, auj) >= 14
-        } catch (e: Exception) {
-            true
-        }
-    }
-}
-
 class ProgressionStore internal constructor(
     private val prefs: SharedPreferences
 ) : ProgressionRepository {
@@ -258,24 +94,21 @@ class ProgressionStore internal constructor(
         numeroJour: Int,
         detailReps: String
     ) {
-        val set = getJoursFaits(exerciceId, niveau).toMutableSet()
-        set.add(numeroJour)
-        prefs.edit().putString(cle(exerciceId, niveau), set.sorted().joinToString(",")).apply()
-
-        val nom = ProgrammeData.getExercice(exerciceId).nom
-        val date = LocalDate.now().toString()
-        // 6e champ optionnel = détail des max
-        val ligne = if (detailReps.isEmpty()) {
-            "$date|$exerciceId|$nom|$niveau|$numeroJour"
-        } else {
-            "$date|$exerciceId|$nom|$niveau|$numeroJour|$detailReps"
-        }
-        val existant = prefs.getString("agenda_sessions", "") ?: ""
-        val nouveau = if (existant.isEmpty()) ligne else existant + "\n" + ligne
-        prefs.edit().putString("agenda_sessions", nouveau).apply()
-
-        // mémorise la position pour "Reprendre"
-        sauverPositionExo(exerciceId, niveau, numeroJour)
+        val jours = getJoursFaits(exerciceId, niveau) + numeroJour
+        val session = SessionAgenda(
+            LocalDate.now().toString(),
+            exerciceId,
+            ProgrammeData.getExercice(exerciceId).nom,
+            niveau,
+            numeroJour,
+            detailReps
+        )
+        prefs.edit()
+            .putString(cle(exerciceId, niveau), jours.sorted().joinToString(","))
+            .putString("agenda_sessions", encoderSessions(getSessions() + session).toString())
+            .putString("pos_$exerciceId", "$niveau|$numeroJour")
+            .putString("dernier_exo_id", exerciceId)
+            .apply()
     }
 
     override fun getJourSuggere(exerciceId: String, niveau: Int): Int {
@@ -290,24 +123,15 @@ class ProgressionStore internal constructor(
     override fun getSessions(): List<SessionAgenda> {
         val texte = prefs.getString("agenda_sessions", "") ?: ""
         if (texte.isEmpty()) return emptyList()
-        val liste = mutableListOf<SessionAgenda>()
-        texte.split("\n").forEach { ligne ->
-            val parts = ligne.split("|")
-            if (parts.size >= 5) {
-                val detail = if (parts.size >= 6) parts[5] else ""
-                liste.add(
-                    SessionAgenda(
-                        date = parts[0],
-                        exerciceId = parts[1],
-                        exerciceNom = parts[2],
-                        niveau = parts[3].toInt(),
-                        jourProgramme = parts[4].toInt(),
-                        detailReps = detail
-                    )
-                )
-            }
-        }
-        return liste
+        if (texte.startsWith("[")) return lireSessions(JSONArray(texte))
+        // Format historique : migré vers JSON à la prochaine écriture.
+        return texte.lineSequence().mapNotNull { ligne ->
+            val champs = ligne.split('|', limit = 6)
+            if (champs.size < 5) return@mapNotNull null
+            val niveau = champs[3].toIntOrNull() ?: return@mapNotNull null
+            val jour = champs[4].toIntOrNull() ?: return@mapNotNull null
+            SessionAgenda(champs[0], champs[1], champs[2], niveau, jour, champs.getOrElse(5) { "" })
+        }.toList()
     }
 
     override fun getDatesEntrainement(): Set<String> = getSessions().map { it.date }.toSet()
@@ -360,13 +184,7 @@ class ProgressionStore internal constructor(
     override fun importerJson(json: String): Boolean {
         return try {
             val data = parserExportJson(json)
-            val lignes = data.sessions.joinToString("\n") {
-                if (it.detailReps.isEmpty()) {
-                    "${it.date}|${it.exerciceId}|${it.exerciceNom}|${it.niveau}|${it.jourProgramme}"
-                } else {
-                    "${it.date}|${it.exerciceId}|${it.exerciceNom}|${it.niveau}|${it.jourProgramme}|${it.detailReps}"
-                }
-            }
+            val agenda = encoderSessions(data.sessions).toString()
             val editor = prefs.edit()
             ProgrammeData.exercices.forEach { exo ->
                 editor.remove("niveau_max_${exo.id}")
@@ -375,7 +193,7 @@ class ProgressionStore internal constructor(
             }
             editor.remove("pos_seance_complete")
             editor.remove("dernier_exo_id")
-            editor.putString("agenda_sessions", lignes)
+            editor.putString("agenda_sessions", agenda)
             data.niveauxDebloques.forEach { (id, niv) ->
                 editor.putInt("niveau_max_$id", niv)
             }
@@ -492,20 +310,7 @@ fun construireExportJson(
     root.put("version", 3)
     root.put("exporteLe", LocalDate.now().toString())
 
-    val arr = JSONArray()
-    sessions.forEach { s ->
-        val o = JSONObject()
-        o.put("date", s.date)
-        o.put("exerciceId", s.exerciceId)
-        o.put("exerciceNom", s.exerciceNom)
-        o.put("niveau", s.niveau)
-        o.put("jourProgramme", s.jourProgramme)
-        if (s.detailReps.isNotEmpty()) {
-            o.put("detailReps", s.detailReps)
-        }
-        arr.put(o)
-    }
-    root.put("sessions", arr)
+    root.put("sessions", encoderSessions(sessions))
 
     val niv = JSONObject()
     niveauxDebloques.forEach { (k, v) -> niv.put(k, v) }
@@ -540,67 +345,120 @@ fun construireExportJson(
     return root.toString(2)
 }
 
+private fun encoderSessions(sessions: List<SessionAgenda>): JSONArray {
+    val arr = JSONArray()
+    sessions.forEach { s ->
+        val o = JSONObject()
+        o.put("date", s.date)
+        o.put("exerciceId", s.exerciceId)
+        o.put("exerciceNom", s.exerciceNom)
+        o.put("niveau", s.niveau)
+        o.put("jourProgramme", s.jourProgramme)
+        if (s.detailReps.isNotEmpty()) {
+            o.put("detailReps", s.detailReps)
+        }
+        arr.put(o)
+    }
+    return arr
+
+}
+
+private fun entier(value: Any): Int = when (value) {
+    is Int -> value
+    is Long -> value.toInt().also { require(it.toLong() == value) }
+    else -> throw IllegalArgumentException("Un entier est attendu")
+}
+
+private fun JSONObject.chaine(cle: String): String = get(cle) as? String
+    ?: throw IllegalArgumentException("Une chaîne est attendue : $cle")
+
+private fun lireSessions(arr: JSONArray): List<SessionAgenda> = List(arr.length()) { i ->
+    val o = arr.getJSONObject(i)
+    SessionAgenda(
+        date = o.chaine("date"),
+        exerciceId = o.chaine("exerciceId"),
+        exerciceNom = o.chaine("exerciceNom"),
+        niveau = entier(o.get("niveau")),
+        jourProgramme = entier(o.get("jourProgramme")),
+        detailReps = if (o.has("detailReps")) o.chaine("detailReps") else ""
+    )
+}
+
 fun parserExportJson(json: String): ExportData {
-    val root = JSONObject(json)
-    val sessions = mutableListOf<SessionAgenda>()
-    val arr = root.getJSONArray("sessions")
-    for (i in 0 until arr.length()) {
-        val o = arr.getJSONObject(i)
-        sessions.add(
-            SessionAgenda(
-                date = o.getString("date"),
-                exerciceId = o.getString("exerciceId"),
-                exerciceNom = o.getString("exerciceNom"),
-                niveau = o.getInt("niveau"),
-                jourProgramme = o.getInt("jourProgramme"),
-                detailReps = o.optString("detailReps", "")
-            )
-        )
+    require('\u0000' !in json)
+    val flux = JSONTokener(json)
+    val root = flux.nextValue() as? JSONObject
+        ?: throw IllegalArgumentException("Un objet JSON est attendu")
+    while (flux.more()) {
+        require(flux.next() in " \t\n\r") { "Contenu après la sauvegarde" }
     }
+    require(root.chaine("app") == "Stay Strong")
+    val version = entier(root.get("version"))
+    // Les exports publiés dans l'historique du projet commencent à la version 2.
+    require(version == 2 || version == 3)
+    LocalDate.parse(root.chaine("exporteLe"))
+
+    val exercices = ProgrammeData.exercices.associateBy { it.id }
+    val joursParCle = exercices.values.flatMap { exercice ->
+        exercice.niveaux.map { niveau ->
+            "${exercice.id}_n${niveau.numero}" to niveau.jours.map { it.numero }.toSet()
+        }
+    }.toMap()
+    fun verifierPosition(id: String, niveau: Int, jour: Int) {
+        require(joursParCle["${id}_n$niveau"]?.contains(jour) == true)
+    }
+
+    val sessions = lireSessions(root.getJSONArray("sessions"))
+    sessions.forEach {
+        LocalDate.parse(it.date)
+        verifierPosition(it.exerciceId, it.niveau, it.jourProgramme)
+    }
+
     val niveaux = mutableMapOf<String, Int>()
-    val nivObj = root.optJSONObject("niveauxDebloques")
-    if (nivObj != null) {
-        nivObj.keys().forEach { k ->
-            niveaux[k] = nivObj.getInt(k)
-        }
+    val nivObj = root.getJSONObject("niveauxDebloques")
+    nivObj.keys().forEach { id ->
+        val niveau = entier(nivObj.get(id))
+        require(exercices[id]?.niveaux?.any { it.numero == niveau } == true)
+        niveaux[id] = niveau
     }
+
     val jours = mutableMapOf<String, Set<Int>>()
-    val jf = root.optJSONObject("joursFaits")
-    if (jf != null) {
-        jf.keys().forEach { k ->
-            val a = jf.getJSONArray(k)
-            val set = mutableSetOf<Int>()
-            for (i in 0 until a.length()) {
-                set.add(a.getInt(i))
-            }
-            jours[k] = set
+    val jf = root.getJSONObject("joursFaits")
+    jf.keys().forEach { cle ->
+        val permis = requireNotNull(joursParCle[cle])
+        val arr = jf.getJSONArray(cle)
+        jours[cle] = (0 until arr.length()).map { entier(arr.get(it)) }.toSet().also {
+            require(permis.containsAll(it))
         }
     }
+
     val positions = mutableMapOf<String, PositionExo>()
-    val posObj = root.optJSONObject("positionsExo")
-    if (posObj != null) {
-        posObj.keys().forEach { id ->
-            val o = posObj.getJSONObject(id)
-            positions[id] = PositionExo(
-                exerciceId = id,
-                niveau = o.getInt("niveau"),
-                jour = o.getInt("jour")
-            )
-        }
+    val posObj = root.getJSONObject("positionsExo")
+    posObj.keys().forEach { id ->
+        val o = posObj.getJSONObject(id)
+        val niveau = entier(o.get("niveau"))
+        val jour = entier(o.get("jour"))
+        verifierPosition(id, niveau, jour)
+        positions[id] = PositionExo(id, niveau, jour)
     }
-    var seanceComplete: PositionSeanceComplete? = null
-    val scObj = root.optJSONObject("derniereSeanceComplete")
-    if (scObj != null) {
-        seanceComplete = PositionSeanceComplete(
-            niveau = scObj.getInt("niveau"),
-            jour = scObj.getInt("jour")
-        )
-    }
-    val dernierExoId = if (root.optInt("version", 1) >= 3) {
-        root.optString("dernierExoId").takeIf { it in positions }
-    } else {
+
+    val seanceComplete = if (root.has("derniereSeanceComplete")) {
+        val o = root.getJSONObject("derniereSeanceComplete")
+        val niveau = entier(o.get("niveau"))
+        val jour = entier(o.get("jour"))
+        exercices.keys.forEach { verifierPosition(it, niveau, jour) }
+        PositionSeanceComplete(niveau, jour)
+    } else null
+
+    val dernierExoId = if (version == 2) {
+        // V2 ne stocke pas l'ordre de consultation. Sans session terminée,
+        // conserver une reprise valide, dans l'ordre stable du catalogue.
         sessions.lastOrNull { it.exerciceId in positions }?.exerciceId
-    }
+            ?: ProgrammeData.exercices.firstOrNull { it.id in positions }?.id
+    } else if (root.has("dernierExoId")) {
+        root.chaine("dernierExoId").also { require(it in positions) }
+    } else null
+
     return ExportData(sessions, niveaux, jours, positions, seanceComplete, dernierExoId)
 }
 

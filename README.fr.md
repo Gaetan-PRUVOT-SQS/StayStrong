@@ -39,11 +39,15 @@ Programmes par niveaux, chrono de repos, saisie des séries max, séance complè
 - Jetpack Compose
 - Android (hors ligne d'abord)
 
+## Restaurer une sauvegarde
+
+Les exports Stay Strong v2 et v3 peuvent être importés. Un export valide remplace la progression et l’historique ; les préférences comme le mode sombre ne changent pas. Fais un export de ta progression actuelle avant un remplacement.
+
 ## Build
 
 ```bash
-# Android Studio, ou
-./gradlew assembleDebug
+cd StayStrongApp
+./gradlew :app:assembleDebug :app:testDebugUnitTest
 ```
 
 ## Licence

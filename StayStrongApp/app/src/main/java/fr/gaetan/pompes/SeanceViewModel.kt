@@ -288,10 +288,12 @@ class SeanceViewModel : ViewModel() {
     val vibration: StateFlow<Boolean> = _vibration.asStateFlow()
 
     private var jobChrono: Job? = null
+    private var finSauvegardee = false
 
     fun demarrer(exerciceId: String, niveauNumero: Int, jourNumero: Int) {
         jobChrono?.cancel()
         controller.demarrer(exerciceId, niveauNumero, jourNumero)
+        finSauvegardee = false
         publier()
         lancerChrono()
     }
@@ -301,8 +303,16 @@ class SeanceViewModel : ViewModel() {
         publier()
     }
 
-    fun getDetailReps(): String {
-        return controller.getDetailReps()
+    // Le ViewModel survit à la recréation de l'activité ; la même fin ne
+    // doit être enregistrée qu'une fois, sans bloquer une nouvelle séance.
+    fun sauvegarderFin(progression: ProgressionRepository): Boolean {
+        val etat = controller.state ?: return false
+        if (etat.etat != EtatSeance.FIN || finSauvegardee) return false
+        progression.marquerJourFait(
+            etat.exerciceId, etat.niveauNumero, etat.jourNumero, controller.getDetailReps()
+        )
+        finSauvegardee = true
+        return true
     }
 
     fun pause() {
