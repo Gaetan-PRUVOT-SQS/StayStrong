@@ -177,4 +177,88 @@ class SeanceViewModelTest {
             Dispatchers.resetMain()
         }
     }
+    @Test
+    fun actionsHorsSeanceEtPendantUneSerieFixeNeCreentPasDeProgression() {
+        val c = SeanceController()
+        c.pause()
+        c.reprendre()
+        c.serieTerminee()
+        c.serieSuivante()
+        c.passerChrono()
+        c.tick()
+        assertNull(c.state)
+        assertFalse(c.consommerVibration())
+
+        c.demarrer("pompes", 1, 1)
+        val depart = c.state
+        c.pause()
+        c.reprendre()
+        c.serieSuivante()
+        c.passerChrono()
+        c.tick()
+        assertEquals(depart, c.state)
+        assertFalse(c.consommerVibration())
+    }
+
+    @Test
+    fun repriseDuReposGardeLeCompteurEtLaVibrationEstConsommeeUneFois() {
+        val c = SeanceController()
+        c.demarrer("pompes", 1, 1)
+        c.serieTerminee()
+        c.tick()
+        assertEquals(59, c.state?.tempsRestant)
+        c.pause()
+        c.tick()
+        c.serieTerminee()
+        c.serieSuivante()
+        assertEquals(59, c.state?.tempsRestant)
+        assertEquals(EtatSeance.PAUSE, c.state?.etat)
+        c.reprendre()
+        assertEquals(EtatSeance.REPOS, c.state?.etat)
+        assertEquals(59, c.state?.tempsRestant)
+        c.passerChrono()
+        assertTrue(c.consommerVibration())
+        c.tick()
+        c.passerChrono()
+        assertFalse(c.consommerVibration())
+        c.serieSuivante()
+        assertEquals(1, c.state?.indexSerie)
+    }
+
+    @Test
+    fun passerLeMaintienEnPauseRetablitLaSerieSansRepartirLeChrono() {
+        val c = SeanceController()
+        c.demarrer("killy", 1, 1)
+        c.pause()
+        c.passerChrono()
+        assertEquals(EtatSeance.SERIE, c.state?.etat)
+        assertEquals(0, c.state?.tempsRestant)
+        assertEquals(true, c.state?.maintienTermine)
+        assertTrue(c.consommerVibration())
+        c.pause()
+        c.tick()
+        assertEquals(EtatSeance.SERIE, c.state?.etat)
+        assertFalse(c.consommerVibration())
+        c.serieTerminee()
+        assertEquals(EtatSeance.REPOS, c.state?.etat)
+    }
+
+    @Test
+    fun uneSaisieNulleOuNegativeNeTerminePasLaSerieMax() {
+        val c = SeanceController()
+        c.demarrer("pompes", 1, 1)
+        repeat(4) {
+            c.serieTerminee()
+            c.passerChrono()
+            c.serieSuivante()
+        }
+        val avant = c.state
+        c.serieTerminee(0)
+        c.serieTerminee(-1)
+        assertEquals(avant, c.state)
+        assertEquals("", c.getDetailReps())
+        c.serieTerminee(1)
+        assertEquals(EtatSeance.FIN, c.state?.etat)
+        assertEquals("S5: 1", c.getDetailReps())
+    }
 }

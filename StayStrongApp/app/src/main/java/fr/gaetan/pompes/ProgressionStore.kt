@@ -6,6 +6,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.json.JSONTokener
 import java.time.LocalDate
+import java.time.format.DateTimeParseException
 import java.time.temporal.ChronoUnit
 
 data class SessionAgenda(
@@ -468,23 +469,22 @@ fun calculerAlertePause(
     niveau: Int,
     aujourdhui: LocalDate
 ): AlertePause? {
-    val dernieres = sessions.filter {
-        it.exerciceId == exerciceId && it.niveau == niveau
-    }
-    if (dernieres.isEmpty()) return null
-    val derniere = dernieres.maxByOrNull { it.date } ?: return null
-    val jourProg = try {
-        ProgrammeData.getJour(exerciceId, niveau, derniere.jourProgramme)
-    } catch (e: Exception) {
-        return null
-    }
-    val pauseMin = jourProg.pauseJoursApres
-    if (pauseMin <= 0) return null
-    val dateDerniere = try {
-        LocalDate.parse(derniere.date)
-    } catch (e: Exception) {
-        return null
-    }
+    val jours = ProgrammeData.exercices.firstOrNull { it.id == exerciceId }
+        ?.niveaux?.firstOrNull { it.numero == niveau }?.jours ?: return null
+    val pausesParJour = jours.associate { it.numero to it.pauseJoursApres }
+    // À date égale, le journal est ordonné selon l'ordre d'enregistrement.
+    val (dateDerniere, derniere) = sessions.asReversed().asSequence()
+        .filter { it.exerciceId == exerciceId && it.niveau == niveau && it.jourProgramme in pausesParJour }
+        .mapNotNull { session ->
+            val date = try {
+                LocalDate.parse(session.date)
+            } catch (_: DateTimeParseException) {
+                return@mapNotNull null
+            }
+            if (date.isAfter(aujourdhui)) null else date to session
+        }
+        .maxByOrNull { it.first } ?: return null
+    val pauseMin = pausesParJour.getValue(derniere.jourProgramme)
     val joursEcoules = ChronoUnit.DAYS.between(dateDerniere, aujourdhui)
     if (joursEcoules >= pauseMin) return null
     val restants = pauseMin - joursEcoules

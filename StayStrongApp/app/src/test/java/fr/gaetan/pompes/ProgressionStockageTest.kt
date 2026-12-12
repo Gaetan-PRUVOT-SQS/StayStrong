@@ -3,6 +3,8 @@ package fr.gaetan.pompes
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.json.JSONArray
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -108,5 +110,66 @@ class ProgressionStockageTest {
         assertFalse(store.fautRappelerExport())
         prefs.edit().putString("date_dernier_export", LocalDate.now().minusDays(14).toString()).commit()
         assertTrue(store.fautRappelerExport())
+    }
+    @Test
+    fun lesDonneesHistoriquesMalFormeesNeMasquentPasLesSeancesLisibles() {
+        prefs.edit()
+            .putString("agenda_sessions", listOf(
+                "2026-07-30|pompes|Pompes|1|1",
+                "2026-07-30|tractions|Tractions|premier|1",
+                "2026-07-30|squats|Squats|1|invalide",
+                "2026-07-30|gainage|Gainage|1|1|9 s"
+            ).joinToString("\n"))
+            .putString("pos_pompes", "invalide|2")
+            .putString("pos_tractions", "1")
+            .putString("pos_seance_complete", "1|invalide")
+            .commit()
+        val store = ProgressionStore(prefs)
+        assertEquals(listOf("pompes", "gainage"), store.getSessions().map { it.exerciceId })
+        assertEquals("", store.getSessions().first().detailReps)
+        assertNull(store.getPositionExo("pompes"))
+        assertNull(store.getPositionExo("tractions"))
+        assertNull(store.getDerniereSeanceComplete())
+    }
+
+    @Test
+    fun refuseLesJoursIncompatiblesSansEcrireDeProgressionPartielle() {
+        val store = ProgressionStore(prefs)
+        store.marquerJourFait("tractions", 1, 1)
+        store.sauverDerniereSeanceComplete(1, 1)
+        val sauvegarde = store.exporterJson()
+        val avant = prefs.all.toMap()
+        val snapshots = listOf(
+            JSONObject(sauvegarde).put("joursFaits", JSONObject().put("squats_n5", JSONArray().put(4))),
+            JSONObject(sauvegarde).put("joursFaits", JSONObject().put("pompes_n1", JSONArray().put("2"))),
+            JSONObject(sauvegarde).put("derniereSeanceComplete", JSONObject().put("niveau", 5).put("jour", 6)),
+            JSONObject(sauvegarde).put("exporteLe", "2026-02-31")
+        )
+        for (invalide in snapshots) {
+            assertFalse(store.importerJson(invalide.toString()))
+            assertEquals(avant, prefs.all)
+        }
+        assertTrue(store.importerJson(sauvegarde))
+        assertEquals(setOf(1), store.getJoursFaits("tractions", 1))
+        assertEquals(PositionSeanceComplete(1, 1), store.getDerniereSeanceComplete())
+    }
+    @Test
+    fun leRappelPrendLeDernierExerciceDuJourEtIgnoreLesDatesFutures() {
+        val aujourdhui = LocalDate.of(2026, 12, 12)
+        val store = ProgressionStore(prefs)
+        val sessions = listOf(
+            SessionAgenda("2026-12-12", "pompes", "Pompes", 1, 1),
+            SessionAgenda("2026-12-12", "pompes", "Pompes", 1, 3),
+            SessionAgenda("2026-12-14", "pompes", "Pompes", 1, 2)
+        )
+        val export = construireExportJson(
+            sessions, mapOf("pompes" to 1), mapOf("pompes_n1" to setOf(1, 2, 3))
+        )
+        assertTrue(store.importerJson(export))
+        assertEquals(2L, calculerAlertePause(sessions.take(2), "pompes", 1, aujourdhui)?.joursRestants)
+        val pause = calculerAlertePause(store.getSessions(), "pompes", 1, aujourdhui)
+        assertEquals(2L, pause?.joursRestants)
+        assertTrue(pause?.message.orEmpty().contains("encore 2 jours"))
+        assertNull(calculerAlertePause(store.getSessions(), "pompes", 1, aujourdhui.plusDays(3)))
     }
 }

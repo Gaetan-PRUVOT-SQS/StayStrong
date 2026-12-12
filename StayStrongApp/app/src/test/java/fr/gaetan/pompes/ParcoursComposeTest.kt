@@ -1,8 +1,14 @@
 package fr.gaetan.pompes
 
 import android.content.Context
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
@@ -15,6 +21,8 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.text.AnnotatedString
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -69,9 +77,7 @@ class ParcoursComposeTest {
             touche("Passer le repos")
             touche("Série suivante")
         }
-        compose.onNode(hasSetTextAction()).performSemanticsAction(SemanticsActions.SetText) { saisie ->
-            check(saisie(AnnotatedString("12")))
-        }
+        saisirRepetitions("12")
         touche("Valider la série")
         compose.onNodeWithText("Jour 1 terminé !").assertIsDisplayed()
         assertEquals("S5: 12", store().getSessions().single().detailReps)
@@ -80,6 +86,96 @@ class ParcoursComposeTest {
         compose.waitForIdle()
         assertEquals(setOf(1), store().getJoursFaits("pompes", 1))
         assertEquals("S5: 12", store().getSessions().single().detailReps)
+    }
+
+    @Test
+    fun circuitCompletSaisitLesCinqExercicesDansLeBonOrdre() {
+        accueil()
+        touche("Faire la séance complète")
+        compose.onNodeWithText("Séance complète").assertIsDisplayed()
+        touche("N2", exact = true)
+        touche("J2", exact = true)
+        compose.onNodeWithText("J2").assertIsSelected()
+        touche("N1", exact = true)
+        touche("J1", exact = true)
+        compose.onNodeWithText("J1").assertIsSelected()
+        touche("Démarrer la séance", exact = true)
+
+        val ordre = listOf("tractions", "pompes", "squats", "killy", "gainage")
+        for ((index, id) in ordre.withIndex()) {
+            val exercice = ProgrammeData.getExercice(id)
+            compose.onNodeWithText("Exercice ${index + 1} / 5").assertIsDisplayed()
+            compose.onNodeWithText("${exercice.nom} · Niv. 1 · J1").assertIsDisplayed()
+            val series = ProgrammeData.getJour(id, 1, 1).series
+            for ((i, serie) in series.withIndex()) {
+                if (serie is SerieTemps || serie is SerieTempsMax) {
+                    val passer = compose.onNode(hasClickAction() and hasText("Passer le chrono"))
+                    if (passer.isDisplayed()) passer.performClick()
+                    compose.onNodeWithText("MAINTIEN TERMINÉ").assertIsDisplayed()
+                }
+                if (serie is SerieMax) {
+                    saisirRepetitions("12")
+                    touche("Valider la série")
+                } else {
+                    touche("Série terminée")
+                }
+                if (i != series.lastIndex) {
+                    if (index == 0 && i == 0) {
+                        touche("Pause", exact = true)
+                        compose.onNodeWithText("EN PAUSE").assertIsDisplayed()
+                        touche("Reprendre")
+                        compose.onNodeWithText("REPOS").assertIsDisplayed()
+                    }
+                    touche("Passer le repos")
+                    touche("Série suivante")
+                }
+            }
+        }
+
+        compose.onNodeWithText("Séance complète terminée !").assertIsDisplayed()
+        assertEquals(ordre, store().getSessions().map { it.exerciceId })
+        ordre.forEach { assertEquals(setOf(1), store().getJoursFaits(it, 1)) }
+        assertEquals(PositionSeanceComplete(1, 1), store().getDerniereSeanceComplete())
+        touche("Retour aux exercices", exact = true)
+        compose.onNodeWithText("📅  Agenda & historique").assertExists()
+        touche("Séance complète · N1 J1")
+        compose.onNodeWithText("N1").assertIsSelected()
+        compose.onNodeWithText("J1").assertIsSelected()
+    }
+
+    @Test
+    fun testDePassageEtModeSombreSontPersistes() {
+        accueil()
+        val mode = compose.onNode(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Switch))
+        mode.assertIsOff()
+        mode.performClick()
+        mode.assertIsOn()
+        assertTrue(store().getModeSombre())
+
+        touche("Pompes", exact = true)
+        compose.onNodeWithText("Niveau 2  ·  verrouillé").assertExists()
+        touche("Test pour débloquer le niveau 2", exact = true)
+        compose.onNodeWithText("Niveau 1 → Niveau 2").assertIsDisplayed()
+        touche("J'ai réussi le test", exact = true)
+        compose.onNodeWithText("Niveaux débloqués jusqu'au 2").assertIsDisplayed()
+        assertEquals(2, store().getNiveauDebloque("pompes"))
+        compose.onNodeWithText("Niveau 2  ·  verrouillé").assertDoesNotExist()
+        touche("Niveau 2", exact = true)
+        compose.onNodeWithText("Tous les jours").assertIsDisplayed()
+
+        compose.activityRule.scenario.recreate()
+        compose.onNodeWithText("Commencer").performClick()
+        mode.assertIsOn()
+        assertEquals(2, store().getNiveauDebloque("pompes"))
+        mode.performClick()
+        mode.assertIsOff()
+        assertFalse(store().getModeSombre())
+    }
+
+    private fun saisirRepetitions(texte: String) {
+        compose.onNode(hasSetTextAction()).performSemanticsAction(SemanticsActions.SetText) { saisie ->
+            check(saisie(AnnotatedString(texte)))
+        }
     }
 
     private fun accueil() {
